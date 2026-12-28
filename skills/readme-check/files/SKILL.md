@@ -20,6 +20,8 @@ A README is wrong when a reader who follows it gets stuck or believes something 
 
 ## Fixing
 
+Skip this section when the request only asks for a check or a report.
+
 Fix only what is false, and add only what step 4 found. Change the README, never the code. If the README is right and
 the code looks wrong, report it and leave both alone. Keep the README's tone, order and formatting.
 
