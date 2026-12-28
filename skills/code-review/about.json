@@ -1,0 +1,9 @@
+{
+  "owner": "jguionnet",
+  "team": "core",
+  "purpose": "Review a pull request against its spec and the repository's standards.",
+  "teams": [
+    "core"
+  ],
+  "source": "https://github.com/mattpocock/skills at 64dedfb8f9e7fa11ecdac4d0a3d11f26feabb390, MIT License"
+}
