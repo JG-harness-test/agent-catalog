@@ -1,0 +1,7 @@
+{
+  "owner": "jguionnet",
+  "team": "docs",
+  "purpose": "Find where a README no longer matches its repository, and fix it.",
+  "teams": ["docs"],
+  "trial": "Check the README of https://github.com/JG-harness-test/harness-poc against the repository. Report only."
+}
