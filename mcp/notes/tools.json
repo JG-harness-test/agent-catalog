@@ -1,0 +1,55 @@
+{
+  "list_notes": {
+    "description": "The titles of the notes you may read, for the person you work for if there is one.",
+    "inputSchema": {
+      "properties": {},
+      "title": "list_notesArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Result",
+          "type": "array"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "list_notesOutput",
+      "type": "object"
+    }
+  },
+  "read_note": {
+    "description": "The text of one note.",
+    "inputSchema": {
+      "properties": {
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "title": "read_noteArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "title": "Result",
+          "type": "string"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "read_noteOutput",
+      "type": "object"
+    }
+  }
+}
