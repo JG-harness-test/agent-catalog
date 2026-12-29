@@ -114,5 +114,39 @@ class Servers(unittest.TestCase):
             self.assertEqual(catalog.server_problems(server), [])
 
 
+PROMPT = {"owner": "mira", "team": "docs", "purpose": "Writes."}
+
+
+class Prompts(unittest.TestCase):
+    def problems(self, about=PROMPT, text="Do it.\n", name="docs-writer", **files):
+        with tempfile.TemporaryDirectory() as folder:
+            prompt = Path(folder) / name
+            prompt.mkdir()
+            for file, content in {"about.json": json.dumps(about), "prompt.md": text, **files}.items():
+                (prompt / file).write_text(content)
+            return "\n".join(catalog.prompt_problems(prompt))
+
+    def test_a_complete_prompt_passes(self):
+        self.assertEqual(self.problems(PROMPT | {"trial": "Try."}), "")
+
+    def test_what_keeps_one_out(self):
+        for reason, wrong in {
+            "owner": {"about": {k: v for k, v in PROMPT.items() if k != "owner"}},
+            "teams": {"about": PROMPT | {"teams": ["core"]}},  # it is for one agent
+            "is empty or has more": {"text": " \n"},
+            "more than 20000 bytes": {"text": "x" * 20_001},
+            "U+200B": {"text": "Do it.\u200bAnd more."},
+            "the agent's name": {"name": "Docs_Writer"},
+            "only the files": {"more.md": "x"},
+        }.items():
+            with self.subTest(reason):
+                self.assertIn(reason, self.problems(**wrong))
+
+    def test_the_real_ones_pass_and_a_release_gets_their_text(self):
+        for prompt in catalog._folders(catalog.PROMPTS):
+            self.assertEqual(catalog.prompt_problems(prompt), [])
+        self.assertTrue(all(p["text"] and p["team"] for p in catalog.prompts().values()))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,6 @@
+{
+  "owner": "jguionnet",
+  "team": "docs",
+  "purpose": "Check one repository's README and propose a correction as a draft pull request.",
+  "trial": "Check the README of https://github.com/JG-harness-test/harness-poc. mode: read-only"
+}

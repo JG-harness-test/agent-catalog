@@ -1,9 +1,10 @@
-"""Checks the skills and MCP servers of this catalog, and builds each skill into an image whose digest depends on its
+"""Checks the skills, MCP servers and prompts of this catalog, and builds each skill into an image whose digest depends on its
 files alone.
 
     python3 tools/catalog.py check                       # everything; exits 1 if something breaks a rule
     python3 tools/catalog.py digest                      # name and digest of each skill
     python3 tools/catalog.py mcp                         # the MCP servers, as JSON
+    python3 tools/catalog.py prompts                     # the agents' prompts, as JSON
     python3 tools/catalog.py push <registry> <skill>...  # upload, for example to http://127.0.0.1:5001/skills
 
 The same files give the same digest on every machine with the usual zlib (tried with Python 3.11 to 3.14). So the
@@ -27,12 +28,14 @@ from pathlib import Path
 
 SKILLS = Path(__file__).resolve().parents[1] / "skills"
 MCP = SKILLS.with_name("mcp")
+PROMPTS = SKILLS.with_name("prompts")
 NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 ABOUT = {"owner": str, "team": str, "purpose": str, "teams": list}
 OPTIONAL = {"source": str, "trial": str}
+PROMPT = {"owner": str, "team": str, "purpose": str}  # for one agent of one team
 SERVER = ABOUT | {"url": str, "tools": dict}
 TOOL = re.compile(r"[A-Za-z0-9_.-]{1,128}")
-MOST_BYTES, MOST_FILES = 200_000, 50
+MOST_BYTES, MOST_FILES, LONGEST_PROMPT = 200_000, 50, 20_000
 LINK = re.compile(r"https?://[^\s)>\"'`\]]+")
 LAYER = "application/vnd.oci.image.layer.v1.tar+gzip"
 CONFIG = "application/vnd.oci.image.config.v1+json"
@@ -104,6 +107,39 @@ def server_notes(server: Path) -> list[str]:
             found.append(f"listed as reading, but the server says it writes: {name}")
     links = sorted(set(LINK.findall(json.dumps(tools))))
     return [f"address: {about['url']}", *found, *(f"link in tools.json: {link}" for link in links)]
+
+
+def prompt_problems(prompt: Path) -> list[str]:
+    """The same for an agent's prompt. The folder has the agent's name."""
+    found = []
+    if not NAME.fullmatch(prompt.name) or len(prompt.name) > 63:
+        found.append("the folder has to have the agent's name: lower-case words joined by -")
+    extra = {p.name for p in prompt.iterdir()} - {"about.json", "prompt.md"}
+    if extra or any(p.is_symlink() for p in prompt.iterdir()):
+        found.append("only the files about.json and prompt.md belong here")
+    found += _about(prompt / "about.json", PROMPT)
+    if not (prompt / "prompt.md").is_file():
+        return [*found, "prompt.md is missing"]
+    data = (prompt / "prompt.md").read_bytes()
+    if not data.strip() or len(data) > LONGEST_PROMPT:
+        found.append(f"prompt.md is empty or has more than {LONGEST_PROMPT} bytes")
+    return found + [f"prompt.md {problem}" for problem in _text(data)]
+
+
+def prompt_notes(prompt: Path) -> list[str]:
+    text = (prompt / "prompt.md").read_text()
+    found = [f"for: agent {prompt.name} of team {json.loads((prompt / 'about.json').read_text())['team']}"]
+    found += ["comment that a rendered page hides"] if "<!--" in text else []
+    return found + [f"link: {link}" for link in sorted(set(LINK.findall(text)))]
+
+
+def prompts() -> dict[str, dict]:
+    """What a release needs of each."""
+    return {
+        folder.name: json.loads((folder / "about.json").read_text())
+        | {"text": (folder / "prompt.md").read_text().strip()}
+        for folder in _folders(PROMPTS)
+    }
 
 
 def servers() -> dict[str, dict]:
@@ -244,7 +280,14 @@ def main(argv: list[str]) -> None:
             failed |= bool(wrong)
             print(f"\n### MCP server {server.name}: {'refused' if wrong else 'ok'}")
             print("\n".join(f"- {line}" for line in [*(f"PROBLEM: {w}" for w in wrong), *([] if wrong else server_notes(server))]))
+        for prompt in _folders(PROMPTS):
+            wrong = prompt_problems(prompt)
+            failed |= bool(wrong)
+            print(f"\n### Prompt of {prompt.name}: {'refused' if wrong else 'ok'}")
+            print("\n".join(f"- {line}" for line in [*(f"PROBLEM: {w}" for w in wrong), *([] if wrong else prompt_notes(prompt))]))
         sys.exit(failed)
+    elif argv == ["prompts"]:
+        print(json.dumps(prompts()))
     elif argv == ["mcp"]:
         print(json.dumps(servers()))
     elif argv == ["digest"]:
