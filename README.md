@@ -1,8 +1,8 @@
 # Agent catalog
 
-Skills that teams share with coding agents on kagent. A skill is text an agent follows, so a bad one can
-misuse whatever access that agent has. Here each one has an owner, gets a review, and is used only in the
-exact version that was reviewed.
+Skills and MCP servers that teams share with agents on kagent. A skill is text an agent follows, and an MCP server
+gives it tools whose descriptions it follows too, so a bad one can misuse whatever access that agent has. Here each
+one has an owner, gets a review, and is used only as it was reviewed.
 
 This belongs to a proof of concept in a throwaway organization.
 
@@ -28,14 +28,39 @@ skills/<name>/files/SKILL.md  the skill, with any other text files it needs
 `teams` lists who may use it: `core`, `docs`, or `all`. `trial` is optional, and so is `source` for a skill copied
 from elsewhere. `python3 tools/catalog.py check` says what is wrong, and what a reviewer should look at.
 
+## Propose an MCP server
+
+```
+mcp/<name>/about.json   as for a skill, with its address and which tools agents may have
+mcp/<name>/tools.json   what those tools say about themselves, recorded from the server
+```
+
+```json
+{
+  "owner": "<GitHub login>",
+  "team": "docs",
+  "purpose": "One sentence.",
+  "teams": ["docs"],
+  "url": "http://notes.example:8080/mcp",
+  "tools": {"list_notes": "read", "add_note": "write"},
+  "trial": "A request that needs only the tools that read."
+}
+```
+
+Name only the tools agents need: the gateway in front of the server refuses the others. A person has to approve each
+call of a tool that writes. The platform connects the server first and records `tools.json`, so talk to it early. For now it
+takes only servers of our own, which know the person an agent works for. No keys or tokens belong here.
+
 ## What happens to it
 
 1. **Check.** Plain text files only, no hidden files or invisible characters, at most 200 kB, and a complete
    `about.json`. The check also lists scripts, links and hidden comments.
-2. **Trial.** The platform runs the skill once with an agent that may only read, and posts what it did.
-3. **Review.** An owner in `.github/CODEOWNERS` reads the skill and approves. `main` takes nothing else.
-4. **Release.** The platform computes the digest of each skill on `main` and allows exactly those, for the teams
-   named. The cluster refuses an agent with any other skill.
+2. **Trial.** The platform runs it once with an agent that may only read, and posts what it did.
+3. **Review.** An owner in `.github/CODEOWNERS` reads it and approves. `main` takes nothing else.
+4. **Release.** The platform allows exactly the skills, by digest, and the MCP servers and tools on `main`, for the teams
+   named. The cluster refuses an agent with anything else.
+
+If an MCP server later says something else about an approved tool, no agent gets into it until the new text was reviewed.
 
 A changed skill is a new version, and goes the same way. To withdraw one, remove its folder: no agent can be
 given it any more, and the release names the agents that still have it.

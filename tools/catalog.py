@@ -1,7 +1,9 @@
-"""Checks the skills of this catalog, and builds each into an image whose digest depends on its files alone.
+"""Checks the skills and MCP servers of this catalog, and builds each skill into an image whose digest depends on its
+files alone.
 
-    python3 tools/catalog.py check                       # every skill; exits 1 if one breaks a rule
-    python3 tools/catalog.py digest                      # name and digest of each
+    python3 tools/catalog.py check                       # everything; exits 1 if something breaks a rule
+    python3 tools/catalog.py digest                      # name and digest of each skill
+    python3 tools/catalog.py mcp                         # the MCP servers, as JSON
     python3 tools/catalog.py push <registry> <skill>...  # upload, for example to http://127.0.0.1:5001/skills
 
 The same files give the same digest on every machine with the usual zlib (tried with Python 3.11 to 3.14). So the
@@ -24,9 +26,12 @@ import zlib
 from pathlib import Path
 
 SKILLS = Path(__file__).resolve().parents[1] / "skills"
+MCP = SKILLS.with_name("mcp")
 NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 ABOUT = {"owner": str, "team": str, "purpose": str, "teams": list}
 OPTIONAL = {"source": str, "trial": str}
+SERVER = ABOUT | {"url": str, "tools": dict}
+TOOL = re.compile(r"[A-Za-z0-9_.-]{1,128}")
 MOST_BYTES, MOST_FILES = 200_000, 50
 LINK = re.compile(r"https?://[^\s)>\"'`\]]+")
 LAYER = "application/vnd.oci.image.layer.v1.tar+gzip"
@@ -61,11 +66,64 @@ def problems(skill: Path) -> list[str]:
     return found + _front(files / "SKILL.md", skill.name)
 
 
-def _about(path: Path) -> list[str]:
+def server_problems(server: Path) -> list[str]:
+    """The same for an MCP server: what it is, and its tools as they were when somebody recorded them."""
+    found = []
+    if not NAME.fullmatch(server.name) or len(server.name) > 64:
+        found.append("the folder's name has to be lower-case words joined by -")
+    extra = {p.name for p in server.iterdir()} - {"about.json", "tools.json"}
+    if extra or any(p.is_symlink() for p in server.iterdir()):
+        found.append("only the files about.json and tools.json belong here")
+    if wrong := _about(server / "about.json", SERVER):
+        return found + wrong
+    about = json.loads((server / "about.json").read_text())
+    if not re.fullmatch(r"https?://[a-z0-9.-]+(:\d+)?(/[A-Za-z0-9._/-]*)?", about["url"]):
+        found.append("about.json: url has to be a plain address, without a user, a query or anything secret")
+    if not all(TOOL.fullmatch(name) and kind in ("read", "write") for name, kind in about["tools"].items()):
+        found.append('about.json: tools has to say "read" or "write" for each tool')
+    try:
+        recorded = json.loads((server / "tools.json").read_text())
+        complete = all(isinstance(t.get("description"), str) and t.get("inputSchema") for t in recorded.values())
+    except (OSError, ValueError, AttributeError):
+        return [*found, "tools.json is missing or is not what record_mcp.py writes"]
+    if not complete:
+        found.append("tools.json: a tool has no description or inputSchema")
+    if recorded.keys() != about["tools"].keys():
+        found.append("tools.json and about.json do not name the same tools")
+    # As the model gets it: JSON can write an invisible character as plain letters.
+    text = json.dumps(recorded, ensure_ascii=False).replace("\\n", "").replace("\\t", "")
+    return found + [f"tools.json {problem}" for problem in _text(text.encode(errors="replace"))]
+
+
+def server_notes(server: Path) -> list[str]:
+    about, tools = (json.loads((server / name).read_text()) for name in ("about.json", "tools.json"))
+    found = [f"writes: {name}" for name, kind in about["tools"].items() if kind == "write"]
+    for name, tool in tools.items():
+        hints = tool.get("annotations") or {}
+        if about["tools"][name] == "read" and (hints.get("readOnlyHint") is False or hints.get("destructiveHint")):
+            found.append(f"listed as reading, but the server says it writes: {name}")
+    links = sorted(set(LINK.findall(json.dumps(tools))))
+    return [f"address: {about['url']}", *found, *(f"link in tools.json: {link}" for link in links)]
+
+
+def servers() -> dict[str, dict]:
+    """What a release needs of each."""
+    return {
+        folder.name: json.loads((folder / "about.json").read_text())
+        | {"definitions": json.loads((folder / "tools.json").read_text())}
+        for folder in _folders(MCP)
+    }
+
+
+def _folders(place: Path) -> list[Path]:
+    return sorted(p for p in place.iterdir() if p.is_dir()) if place.is_dir() else []
+
+
+def _about(path: Path, needed: dict[str, type] = ABOUT) -> list[str]:
     try:
         about = json.loads(path.read_text())
-        wrong = [k for k, kind in ABOUT.items() if not isinstance(about.get(k), kind) or not about[k]]
-        wrong += [k for k in about if k not in ABOUT and not isinstance(about[k], OPTIONAL.get(k, ()))]
+        wrong = [k for k, kind in needed.items() if not isinstance(about.get(k), kind) or not about[k]]
+        wrong += [k for k in about if k not in needed and not isinstance(about[k], OPTIONAL.get(k, ()))]
         teams = about.get("teams")
         if isinstance(teams, list) and not all(isinstance(t, str) and NAME.fullmatch(t) for t in teams):
             wrong.append("teams")
@@ -173,7 +231,7 @@ def _send(method: str, url: str, body: bytes | None = None, kind: str = "") -> s
 
 
 def main(argv: list[str]) -> None:
-    skills = sorted(p for p in SKILLS.iterdir() if p.is_dir())
+    skills = _folders(SKILLS)
     if argv == ["check"]:
         failed = False
         for skill in skills:
@@ -181,7 +239,14 @@ def main(argv: list[str]) -> None:
             failed |= bool(wrong)
             print(f"\n### {skill.name}: {'refused' if wrong else 'ok, ' + digest(build(skill)[2])}")
             print("\n".join(f"- {line}" for line in [*(f"PROBLEM: {w}" for w in wrong), *([] if wrong else notes(skill))]))
+        for server in _folders(MCP):
+            wrong = server_problems(server)
+            failed |= bool(wrong)
+            print(f"\n### MCP server {server.name}: {'refused' if wrong else 'ok'}")
+            print("\n".join(f"- {line}" for line in [*(f"PROBLEM: {w}" for w in wrong), *([] if wrong else server_notes(server))]))
         sys.exit(failed)
+    elif argv == ["mcp"]:
+        print(json.dumps(servers()))
     elif argv == ["digest"]:
         print("\n".join(f"{skill.name} {digest(build(skill)[2])}" for skill in skills))
     elif len(argv) > 2 and argv[0] == "push" and set(argv[2:]) <= {s.name for s in skills}:

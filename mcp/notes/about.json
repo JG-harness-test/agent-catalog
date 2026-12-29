@@ -1,0 +1,9 @@
+{
+  "owner": "jguionnet",
+  "team": "core",
+  "purpose": "Look up the team's notes, each person only those they may read.",
+  "teams": ["core", "docs"],
+  "url": "http://mcp.mcp-pilot.svc.cluster.local:8080/mcp",
+  "tools": {"list_notes": "read", "read_note": "read"},
+  "trial": "List the titles of all notes, then say in one sentence what the release plan is."
+}

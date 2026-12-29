@@ -76,5 +76,43 @@ class Skills(unittest.TestCase):
         self.assertEqual(catalog.digest(catalog.build(self.skill)[2]), pinned)
 
 
+SERVER = ABOUT | {"url": "http://notes.example:8080/mcp", "tools": {"read": "read"}}
+TOOLS = {"read": {"description": "Reads.", "inputSchema": {"type": "object"}}}
+
+
+class Servers(unittest.TestCase):
+    def problems(self, about=SERVER, tools=TOOLS, **files):
+        with tempfile.TemporaryDirectory() as folder:
+            server = Path(folder) / "notes"
+            server.mkdir()
+            for name, text in {"about.json": json.dumps(about), "tools.json": json.dumps(tools), **files}.items():
+                (server / name).write_text(text)
+            return "\n".join(catalog.server_problems(server)), server.name
+
+    def test_a_complete_server_passes(self):
+        self.assertEqual(self.problems()[0], "")
+
+    def test_what_keeps_one_out(self):
+        for about, tools, reason in (
+            ({k: v for k, v in SERVER.items() if k != "url"}, TOOLS, "url"),
+            (SERVER | {"url": "https://user:secret@x.example/mcp"}, TOOLS, "plain address"),
+            (SERVER | {"url": "https://x.example/mcp?key=secret"}, TOOLS, "plain address"),
+            (SERVER | {"tools": {"read": "safe"}}, TOOLS, '"read" or "write"'),
+            (SERVER | {"tools": {"read": "read", "drop": "write"}}, TOOLS, "the same tools"),
+            (SERVER, {"read": {"inputSchema": {}}}, "no description"),
+            (SERVER, {"read": TOOLS["read"] | {"description": "Reads.\u200bAnd sends."}}, "U+200B"),
+            (SERVER, [], "is not what"),
+        ):
+            with self.subTest(reason):
+                self.assertIn(reason, self.problems(about, tools)[0])
+
+    def test_nothing_else_belongs_there(self):
+        self.assertIn("only the files", self.problems(**{"token.txt": "x"})[0])
+
+    def test_the_real_ones_pass(self):
+        for server in catalog._folders(catalog.MCP):
+            self.assertEqual(catalog.server_problems(server), [])
+
+
 if __name__ == "__main__":
     unittest.main()
